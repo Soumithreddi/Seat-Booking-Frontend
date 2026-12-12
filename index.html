@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Events - Seat Booking</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>🎟️ SeatBook</h1><nav id="nav"></nav></header>
+
+  <main>
+    <div class="filters" id="filters"></div>
+    <div class="grid" id="events"></div>
+    <div id="msg" class="msg"></div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+    renderNav();
+    let allEvents = [];
+
+    function render(category) {
+      const list = category === "ALL" ? allEvents
+        : allEvents.filter(e => (e.category || "").toUpperCase() === category);
+
+      document.getElementById("events").innerHTML = list.length ? list.map(e => `
+        <div class="card">
+          <img src="${e.posterUrl || ''}" alt="" onerror="this.src='https://placehold.co/400x250?text=No+Poster'">
+          <div class="body">
+            <span class="tag">${e.category || "EVENT"}</span>
+            <h3>${e.title}</h3>
+            <p class="desc">${e.description || ""}</p>
+            <p class="desc">⏱ ${e.durationMins} mins</p>
+          </div>
+          <a class="btn" href="event.html?id=${e.id}">View shows</a>
+        </div>`).join("") : "<p>No events found.</p>";
+
+      document.querySelectorAll(".filters button").forEach(b =>
+        b.classList.toggle("active", b.dataset.cat === category));
+    }
+
+    async function load() {
+      try {
+        allEvents = await api("/events");
+        const cats = ["ALL", ...new Set(allEvents.map(e => (e.category || "").toUpperCase()).filter(Boolean))];
+        document.getElementById("filters").innerHTML = cats.map(c =>
+          `<button data-cat="${c}" onclick="render('${c}')">${c}</button>`).join("");
+        render("ALL");
+      } catch (err) {
+        const msg = document.getElementById("msg");
+        msg.className = "msg error";
+        msg.textContent = "Could not load events: " + err.message;
+      }
+    }
+    load();
+  </script>
+</body>
+</html>
