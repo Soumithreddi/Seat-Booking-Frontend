@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Select Seats - Seat Booking</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>🎟️ SeatBook</h1><nav id="nav"></nav></header>
+
+  <main>
+    <div class="event-head" id="showHead">Loading...</div>
+
+    <div class="screen">SCREEN / STAGE THIS WAY</div>
+    <div class="seat-map" id="seatMap"></div>
+
+    <div class="legend">
+      <span><i></i> Available</span>
+      <span><i style="background:#2a9d8f"></i> Selected</span>
+      <span><i style="background:#f4a261;border-color:#f4a261"></i> Held by someone</span>
+      <span><i style="background:#ccc;border-color:#ccc"></i> Booked</span>
+      <span><i style="border-color:#d4a017"></i> Premium</span>
+    </div>
+
+    <div class="summary">
+      <p>Selected seats: <strong id="selectedList">none</strong></p>
+      <p>Total: <strong>₹<span id="total">0</span></strong></p>
+      <p id="timerLine" style="display:none">Seats held for <span class="timer" id="timer">05:00</span></p>
+      <div class="actions">
+        <button class="btn-red" id="lockBtn" onclick="lockSeats()" disabled>Hold seats</button>
+        <button class="btn-red" id="confirmBtn" onclick="confirmBooking()" style="display:none">Confirm booking</button>
+        <button class="btn-grey" id="cancelBtn" onclick="resetSelection()" style="display:none">Choose different seats</button>
+      </div>
+      <div id="msg" class="msg"></div>
+    </div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+  renderNav();
+  const showId = new URLSearchParams(location.search).get("showId");
+  const MAX_SEATS = 6;
+
+  let seats = [];            // seat map from the server
+  let selected = new Set();  // showSeatIds the user has chosen or is holding
+  let locked = false;        // true while I am holding seats
+  let timerId = null;
+
+  function showMsg(text, type) {
+    const m = document.getElementById("msg");
+    m.className = "msg " + type;
+    m.textContent = text;
+  }
+  function clearMsg() { document.getElementById("msg").className = "msg"; }
+  const label = s => s.seatRow + s.seatNumber;
+
+  async function loadShow() {
+    try {
+      const show = await api("/shows/" + showId);
+      document.getElementById("showHead").innerHTML = `
+        <h2>${show.eventTitle}</h2>
+        <p>${show.venueName}, ${show.city} &nbsp;|&nbsp;
+        ${new Date(show.showTime).toLocaleString("en-IN",
+          { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>`;
+      await loadSeats();
+    } catch (err) { showMsg(err.message, "error"); }
+  }
+
+  async function loadSeats() {
+    seats = await api("/shows/" + showId + "/seats");
+
+    // restore my own hold after coming back to this page
+    const mine = seats.filter(s => s.mine);
+    if (mine.length > 0 && !locked) {
+      selected = new Set(mine.map(s => s.showSeatId));
+      enterHoldMode(Math.min(...mine.map(s => s.secondsLeft)));
+      showMsg("Welcome back! Your held seats are still reserved. Confirm before the timer ends.", "ok");
+    } else if (!locked) {
+      // drop selections that are no longer available
+      selected.forEach(id => {
+        const s = seats.find(x => x.showSeatId === id);
+        if (!s || s.status !== "AVAILABLE") selected.delete(id);
+      });
+    }
+    renderSeats();
+  }
+
+  function enterHoldMode(seconds) {
+    locked = true;
+    document.getElementById("lockBtn").style.display = "none";
+    document.getElementById("confirmBtn").style.display = "inline-block";
+    document.getElementById("cancelBtn").style.display = "inline-block";
+    document.getElementById("timerLine").style.display = "block";
+    startTimer(seconds);
+  }
+
+  function renderSeats() {
+    const rows = {};
+    seats.forEach(s => (rows[s.seatRow] = rows[s.seatRow] || []).push(s));
+
+    document.getElementById("seatMap").innerHTML = Object.keys(rows).sort().map(r => `
+      <div class="seat-row">
+        <span class="row-label">${r}</span>
+        ${rows[r].map(s => {
+          const isSel = selected.has(s.showSeatId);
+          let cls = "seat";
+          if (s.seatType === "PREMIUM") cls += " premium";
+          if (isSel) cls += " selected";
+          else if (s.status === "BOOKED") cls += " booked";
+          else if (s.status === "LOCKED") cls += " locked";
+          const disabled = locked || (!isSel && s.status !== "AVAILABLE");
+          return `<button class="${cls}" ${disabled ? "disabled" : ""}
+                    title="${label(s)} - ₹${s.price} (${s.seatType})"
+                    onclick="toggleSeat(${s.showSeatId})">${s.seatNumber}</button>`;
+        }).join("")}
+      </div>`).join("");
+
+    updateSummary();
+  }
+
+  function toggleSeat(id) {
+    if (locked) return;
+    clearMsg();
+    if (selected.has(id)) {
+      selected.delete(id);
+    } else {
+      if (selected.size >= MAX_SEATS) {
+        showMsg("You can select at most " + MAX_SEATS + " seats.", "error");
+        return;
+      }
+      selected.add(id);
+    }
+    renderSeats();
+  }
+
+  function updateSummary() {
+    const chosen = seats.filter(s => selected.has(s.showSeatId));
+    document.getElementById("selectedList").textContent =
+      chosen.length ? chosen.map(label).join(", ") : "none";
+    document.getElementById("total").textContent =
+      chosen.reduce((sum, s) => sum + Number(s.price), 0).toFixed(2);
+    document.getElementById("lockBtn").disabled = chosen.length === 0 || locked;
+  }
+
+  // ---------- step 1: hold the seats ----------
+  async function lockSeats() {
+    if (!isLoggedIn()) {
+      location.href = "login.html";
+      return;
+    }
+    try {
+      await api("/shows/" + showId + "/lock", {
+        method: "POST",
+        body: JSON.stringify({ showSeatIds: [...selected] })
+      });
+      enterHoldMode(5 * 60);
+      showMsg("Seats held! Confirm your booking before the timer ends.", "ok");
+      renderSeats();
+    } catch (err) {
+      showMsg(err.message, "error");
+      await loadSeats();   // refresh so the taken seat shows up
+    }
+  }
+
+  function startTimer(totalSeconds) {
+    clearInterval(timerId);
+    let left = totalSeconds;
+    const el = document.getElementById("timer");
+    const tick = () => {
+      const m = String(Math.floor(left / 60)).padStart(2, "0");
+      const s = String(left % 60).padStart(2, "0");
+      el.textContent = m + ":" + s;
+      if (left <= 0) {
+        clearInterval(timerId);
+        resetSelection();
+        showMsg("Time is up. Your seats were released. Please select again.", "error");
+      }
+      left--;
+    };
+    tick();
+    timerId = setInterval(tick, 1000);
+  }
+
+  async function resetSelection() {
+    clearInterval(timerId);
+    if (locked) {
+      // free my seats on the server too, so they don't come back as "held"
+      try { await api("/shows/" + showId + "/release", { method: "POST" }); } catch (e) {}
+    }
+    locked = false;
+    selected.clear();
+    document.getElementById("lockBtn").style.display = "inline-block";
+    document.getElementById("confirmBtn").style.display = "none";
+    document.getElementById("cancelBtn").style.display = "none";
+    document.getElementById("timerLine").style.display = "none";
+    await loadSeats();
+  }
+
+  // ---------- step 2: confirm ----------
+  async function confirmBooking() {
+    try {
+      const b = await api("/bookings", {
+        method: "POST",
+        body: JSON.stringify({ showId: Number(showId), showSeatIds: [...selected] })
+      });
+      clearInterval(timerId);
+      showMsg("Booking confirmed! Seats: " + b.seats.join(", ") + ". Redirecting...", "ok");
+      setTimeout(() => location.href = "my-bookings.html", 1200);
+    } catch (err) {
+      showMsg(err.message, "error");
+      if (/expired|missing/i.test(err.message)) resetSelection();
+    }
+  }
+
+  loadShow();
+  // refresh the map every 15 seconds so other people's bookings appear (only while not holding)
+  setInterval(() => { if (!locked) loadSeats().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Event - Seat Booking</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>🎟️ SeatBook</h1><nav id="nav"></nav></header>
+
+  <main>
+    <div class="event-head" id="eventHead">Loading...</div>
+    <h3 style="margin-bottom:10px">Available shows</h3>
+    <div id="shows"></div>
+    <div id="msg" class="msg"></div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+    renderNav();
+    const eventId = new URLSearchParams(location.search).get("id");
+
+    function fmt(dt) {
+      return new Date(dt).toLocaleString("en-IN",
+        { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    }
+
+    async function load() {
+      try {
+        const [event, shows] = await Promise.all([
+          api("/events/" + eventId),
+          api("/events/" + eventId + "/shows")
+        ]);
+        document.getElementById("eventHead").innerHTML = `
+          <h2>${event.title}</h2>
+          <span class="tag">${event.category || "EVENT"}</span>
+          <p>${event.description || ""}</p>
+          <p>⏱ ${event.durationMins} mins</p>`;
+
+        document.getElementById("shows").innerHTML = shows.length ? shows.map(s => `
+          <div class="show-row">
+            <div>
+              <strong>${s.venueName}</strong>, ${s.city}<br>
+              🕒 ${fmt(s.showTime)} &nbsp;|&nbsp; from ₹${s.basePrice}
+            </div>
+            <a class="btn-red" href="seats.html?showId=${s.id}">Select seats</a>
+          </div>`).join("") : "<p>No shows scheduled yet.</p>";
+      } catch (err) {
+        const msg = document.getElementById("msg");
+        msg.className = "msg error";
+        msg.textContent = err.message;
+        document.getElementById("eventHead").textContent = "";
+      }
+    }
+    load();
+  </script>
+</body>
+</html>
