@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Bookings - Seat Booking</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>🎟️ SeatBook</h1><nav id="nav"></nav></header>
+
+  <main>
+    <h2 style="margin-bottom:14px">My bookings</h2>
+    <div id="list">Loading...</div>
+    <div id="msg" class="msg"></div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+    if (!isLoggedIn()) location.href = "login.html";
+    renderNav();
+
+    function showMsg(text, type) {
+      const m = document.getElementById("msg");
+      m.className = "msg " + type;
+      m.textContent = text;
+    }
+
+    async function load() {
+      try {
+        const list = await api("/bookings/my");
+        document.getElementById("list").innerHTML = list.length ? list.map(b => `
+          <div class="booking">
+            <h3>${b.eventTitle}</h3>
+            <p>📍 ${b.venueName}</p>
+            <p>🕒 ${new Date(b.showTime).toLocaleString("en-IN",
+                { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
+            <p>💺 Seats: <strong>${b.seats.join(", ")}</strong></p>
+            <p>💰 Total: ₹${b.totalAmount}</p>
+            <p>Status: <span class="status ${b.status}">${b.status}</span></p>
+            <p style="color:#777">Booking #${b.id}</p>
+            ${b.status === "CONFIRMED"
+              ? `<button class="btn-red" style="margin-top:8px" onclick="cancelBooking(${b.id})">Cancel booking</button>`
+              : ""}
+          </div>`).join("") : "<p>You have no bookings yet. <a href='index.html'>Browse events</a></p>";
+      } catch (err) {
+        document.getElementById("list").textContent = "";
+        showMsg(err.message, "error");
+        if (err.message === "Please log in again.") setTimeout(logout, 1500);
+      }
+    }
+
+    async function cancelBooking(id) {
+      if (!confirm("Cancel this booking?")) return;
+      try {
+        await api("/bookings/" + id + "/cancel", { method: "PUT" });
+        showMsg("Booking cancelled.", "ok");
+        load();
+      } catch (err) { showMsg(err.message, "error"); }
+    }
+
+    load();
+  </script>
+</body>
+</html>
