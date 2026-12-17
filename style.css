@@ -88,3 +88,12 @@ main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
 .status { font-weight: bold; }
 .status.CONFIRMED { color: #1b6e34; }
 .status.CANCELLED { color: #b00020; }
+.panel { background: #fff; padding: 20px; border-radius: 8px; margin-bottom: 20px;
+         box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.panel h3 { margin-bottom: 12px; }
+.panel label { display: block; font-size: 13px; margin: 8px 0 4px; color: #555; }
+.panel input, .panel select, .panel textarea {
+  width: 100%; padding: 9px; border: 1px solid #ccc; border-radius: 4px; font-family: inherit; }
+.panel .row { display: flex; gap: 10px; }
+.panel .row > div { flex: 1; }
+.panel button { margin-top: 12px; }

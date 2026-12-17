@@ -37,15 +37,16 @@
           <span class="tag">${event.category || "EVENT"}</span>
           <p>${event.description || ""}</p>
           <p>⏱ ${event.durationMins} mins</p>`;
-
-        document.getElementById("shows").innerHTML = shows.length ? shows.map(s => `
+        
+        const upcoming = shows.filter(s => new Date(s.showTime) > new Date());
+document.getElementById("shows").innerHTML = upcoming.length ? upcoming.map(s => `
           <div class="show-row">
             <div>
               <strong>${s.venueName}</strong>, ${s.city}<br>
               🕒 ${fmt(s.showTime)} &nbsp;|&nbsp; from ₹${s.basePrice}
             </div>
             <a class="btn-red" href="seats.html?showId=${s.id}">Select seats</a>
-          </div>`).join("") : "<p>No shows scheduled yet.</p>";
+          </div>`).join("") : "<p>No upcoming shows.</p>";
       } catch (err) {
         const msg = document.getElementById("msg");
         msg.className = "msg error";

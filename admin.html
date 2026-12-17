@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin - Seat Booking</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>🎟️ SeatBook</h1><nav id="nav"></nav></header>
+
+  <main>
+    <h2 style="margin-bottom:14px">Admin panel</h2>
+
+    <div class="panel">
+      <h3>1. Add venue</h3>
+      <form id="venueForm">
+        <label>Name</label><input id="vName" required>
+        <div class="row">
+          <div><label>City</label><input id="vCity" required></div>
+          <div><label>Address</label><input id="vAddress" required></div>
+        </div>
+        <button class="btn-red" type="submit">Create venue</button>
+        <div class="msg" id="venueMsg"></div>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h3>2. Generate seats for a venue</h3>
+      <form id="seatForm">
+        <label>Venue</label><select id="sVenue" required></select>
+        <div class="row">
+          <div><label>Rows (max 26)</label><input id="sRows" type="number" min="1" max="26" value="5" required></div>
+          <div><label>Seats per row</label><input id="sPerRow" type="number" min="1" value="10" required></div>
+          <div><label>Premium rows</label><input id="sPremium" type="number" min="0" value="1" required></div>
+        </div>
+        <button class="btn-red" type="submit">Generate seats</button>
+        <div class="msg" id="seatMsg"></div>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h3>3. Add event</h3>
+      <form id="eventForm">
+        <label>Title</label><input id="eTitle" required>
+        <label>Description</label><textarea id="eDesc" rows="2"></textarea>
+        <div class="row">
+          <div><label>Category</label><input id="eCategory" placeholder="MOVIE, CONCERT..." required></div>
+          <div><label>Duration (mins)</label><input id="eDuration" type="number" min="1" required></div>
+        </div>
+        <label>Poster URL</label><input id="ePoster" placeholder="images/poster.jpg or a direct image link">
+        <button class="btn-red" type="submit">Create event</button>
+        <div class="msg" id="eventMsg"></div>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h3>4. Schedule a show</h3>
+      <form id="showForm">
+        <div class="row">
+          <div><label>Event</label><select id="shEvent" required></select></div>
+          <div><label>Venue</label><select id="shVenue" required></select></div>
+        </div>
+        <div class="row">
+          <div><label>Date and time</label><input id="shTime" type="datetime-local" required></div>
+          <div><label>Base price (₹)</label><input id="shPrice" type="number" min="1" step="0.01" required></div>
+        </div>
+        <button class="btn-red" type="submit">Create show</button>
+        <div class="msg" id="showMsg"></div>
+      </form>
+    </div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+    if (!isLoggedIn() || localStorage.getItem("role") !== "ADMIN") {
+      location.href = "login.html";
+    }
+    renderNav();
+
+    function say(id, text, type) {
+      const m = document.getElementById(id);
+      m.className = "msg " + type;
+      m.textContent = text;
+    }
+    function fillSelect(id, items, labelFn) {
+      document.getElementById(id).innerHTML = items.length
+        ? items.map(i => `<option value="${i.id}">${labelFn(i)}</option>`).join("")
+        : `<option value="">(none yet)</option>`;
+    }
+
+    async function loadLists() {
+      try {
+        const [venues, events] = await Promise.all([api("/admin/venues"), api("/events")]);
+        fillSelect("sVenue", venues, v => `${v.name} (${v.city})`);
+        fillSelect("shVenue", venues, v => `${v.name} (${v.city})`);
+        fillSelect("shEvent", events, e => e.title);
+      } catch (err) {
+        say("venueMsg", err.message, "error");
+      }
+    }
+
+    document.getElementById("venueForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const v = await api("/admin/venues", { method: "POST", body: JSON.stringify({
+          name: vName.value.trim(), city: vCity.value.trim(), address: vAddress.value.trim() }) });
+        say("venueMsg", "Venue created (id " + v.id + "). Now generate its seats below.", "ok");
+        e.target.reset();
+        loadLists();
+      } catch (err) { say("venueMsg", err.message, "error"); }
+    });
+
+    document.getElementById("seatForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!sVenue.value) { say("seatMsg", "Create a venue first.", "error"); return; }
+      try {
+        const msg = await api("/admin/venues/" + sVenue.value + "/seats/generate", {
+          method: "POST",
+          body: JSON.stringify({ rows: Number(sRows.value), seatsPerRow: Number(sPerRow.value),
+                                 premiumRows: Number(sPremium.value) }) });
+        say("seatMsg", msg, "ok");
+      } catch (err) { say("seatMsg", err.message, "error"); }
+    });
+
+    document.getElementById("eventForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const ev = await api("/admin/events", { method: "POST", body: JSON.stringify({
+          title: eTitle.value.trim(), description: eDesc.value.trim(),
+          category: eCategory.value.trim().toUpperCase(),
+          durationMins: Number(eDuration.value), posterUrl: ePoster.value.trim() }) });
+        say("eventMsg", "Event created (id " + ev.id + ").", "ok");
+        e.target.reset();
+        loadLists();
+      } catch (err) { say("eventMsg", err.message, "error"); }
+    });
+
+    document.getElementById("showForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!shEvent.value || !shVenue.value) { say("showMsg", "Create an event and a venue first.", "error"); return; }
+      let t = shTime.value;
+      if (t.length === 16) t += ":00";
+      try {
+        const s = await api("/admin/shows", { method: "POST", body: JSON.stringify({
+          eventId: Number(shEvent.value), venueId: Number(shVenue.value),
+          showTime: t, basePrice: Number(shPrice.value) }) });
+        say("showMsg", "Show created with " + s.seatsCreated + " seats.", "ok");
+      } catch (err) { say("showMsg", err.message, "error"); }
+    });
+
+    loadLists();
+  </script>
+</body>
+</html>

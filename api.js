@@ -1,4 +1,6 @@
-const API = "http://localhost:8080/api";
+const API = (location.hostname === "localhost" || location.hostname === "127.0.0.1")
+  ? "http://localhost:8080/api"
+  : "https://YOUR-SERVICE.onrender.com/api";
 
 function saveAuth(d) {
   localStorage.setItem("token", d.token);
@@ -12,9 +14,12 @@ function renderNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
   if (isLoggedIn()) {
+    const admin = localStorage.getItem("role") === "ADMIN"
+      ? `<a href="admin.html">Admin</a>` : "";
     nav.innerHTML = `
       <a href="index.html">Events</a>
       <a href="my-bookings.html">My Bookings</a>
+      ${admin}
       <span class="who">Hi, ${localStorage.getItem("name")}</span>
       <button onclick="logout()">Logout</button>`;
   } else {
@@ -39,7 +44,7 @@ async function api(path, options = {}) {
         throw new Error("Please log in again.");
       }
     }
-    const msg = (data && (data.error || data.message)) || "Request failed (" + res.status + ")";
+    const msg = (data && (data.message || data.error)) || "Request failed (" + res.status + ")";
     throw new Error(msg);
   }
   return data;
