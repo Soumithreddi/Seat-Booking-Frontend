@@ -1,6 +1,6 @@
 const API = (location.hostname === "localhost" || location.hostname === "127.0.0.1")
   ? "http://localhost:8080/api"
-  : "https://YOUR-SERVICE.onrender.com/api";
+  : "https://seat-booking-backend-5675.onrender.com";
 
 function saveAuth(d) {
   localStorage.setItem("token", d.token);
