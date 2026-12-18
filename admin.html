@@ -100,54 +100,76 @@
       }
     }
 
-    document.getElementById("venueForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        const v = await api("/admin/venues", { method: "POST", body: JSON.stringify({
-          name: vName.value.trim(), city: vCity.value.trim(), address: vAddress.value.trim() }) });
-        say("venueMsg", "Venue created (id " + v.id + "). Now generate its seats below.", "ok");
-        e.target.reset();
-        loadLists();
-      } catch (err) { say("venueMsg", err.message, "error"); }
-    });
+            async function withLock(form, task) {
+      const btn = form.querySelector("button[type=submit]");
+      if (btn.disabled) return;
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Please wait...";
+      try { await task(); }
+      finally { btn.disabled = false; btn.textContent = label; }
+    }
 
-    document.getElementById("seatForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!sVenue.value) { say("seatMsg", "Create a venue first.", "error"); return; }
-      try {
-        const msg = await api("/admin/venues/" + sVenue.value + "/seats/generate", {
-          method: "POST",
-          body: JSON.stringify({ rows: Number(sRows.value), seatsPerRow: Number(sPerRow.value),
-                                 premiumRows: Number(sPremium.value) }) });
-        say("seatMsg", msg, "ok");
-      } catch (err) { say("seatMsg", err.message, "error"); }
-    });
+document.getElementById("venueForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const form = e.target;
+  withLock(form, async () => {
+    try {
+      const v = await api("/admin/venues", { method: "POST", body: JSON.stringify({
+        name: vName.value.trim(), city: vCity.value.trim(), address: vAddress.value.trim() }) });
+      say("venueMsg", "Venue created (id " + v.id + "). Now generate its seats below.", "ok");
+      form.reset();
+      loadLists();
+    } catch (err) { say("venueMsg", err.message, "error"); }
+  });
+});
 
-    document.getElementById("eventForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        const ev = await api("/admin/events", { method: "POST", body: JSON.stringify({
-          title: eTitle.value.trim(), description: eDesc.value.trim(),
-          category: eCategory.value.trim().toUpperCase(),
-          durationMins: Number(eDuration.value), posterUrl: ePoster.value.trim() }) });
-        say("eventMsg", "Event created (id " + ev.id + ").", "ok");
-        e.target.reset();
-        loadLists();
-      } catch (err) { say("eventMsg", err.message, "error"); }
-    });
+document.getElementById("seatForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const form = e.target;
+  withLock(form, async () => {
+    if (!sVenue.value) { say("seatMsg", "Create a venue first.", "error"); return; }
+    try {
+      const msg = await api("/admin/venues/" + sVenue.value + "/seats/generate", {
+        method: "POST",
+        body: JSON.stringify({ rows: Number(sRows.value), seatsPerRow: Number(sPerRow.value),
+         premiumRows: Number(sPremium.value) }) });
+      say("seatMsg", msg, "ok");
+    } catch (err) { say("seatMsg", err.message, "error"); }
+  });
+});
 
-    document.getElementById("showForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!shEvent.value || !shVenue.value) { say("showMsg", "Create an event and a venue first.", "error"); return; }
-      let t = shTime.value;
-      if (t.length === 16) t += ":00";
-      try {
-        const s = await api("/admin/shows", { method: "POST", body: JSON.stringify({
-          eventId: Number(shEvent.value), venueId: Number(shVenue.value),
-          showTime: t, basePrice: Number(shPrice.value) }) });
-        say("showMsg", "Show created with " + s.seatsCreated + " seats.", "ok");
-      } catch (err) { say("showMsg", err.message, "error"); }
-    });
+document.getElementById("eventForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const form = e.target;
+  withLock(form, async () => {
+    try {
+      const ev = await api("/admin/events", { method: "POST", body: JSON.stringify({
+        title: eTitle.value.trim(), description: eDesc.value.trim(),
+        category: eCategory.value.trim().toUpperCase(),
+        durationMins: Number(eDuration.value), posterUrl: ePoster.value.trim() }) });
+      say("eventMsg", "Event created (id " + ev.id + ").", "ok");
+      form.reset();
+      loadLists();
+    } catch (err) { say("eventMsg", err.message, "error"); }
+  });
+});
+
+document.getElementById("showForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const form = e.target;
+  withLock(form, async () => {
+    if (!shEvent.value || !shVenue.value) { say("showMsg", "Create an event and a venue first.", "error"); return; }
+    let t = shTime.value;
+    if (t.length === 16) t += ":00";
+    try {
+      const s = await api("/admin/shows", { method: "POST", body: JSON.stringify({
+        eventId: Number(shEvent.value), venueId: Number(shVenue.value),
+        showTime: t, basePrice: Number(shPrice.value) }) });
+      say("showMsg", "Show created with " + s.seatsCreated + " seats.", "ok");
+    } catch (err) { say("showMsg", err.message, "error"); }
+  });
+});
 
     loadLists();
   </script>
