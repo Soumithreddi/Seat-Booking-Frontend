@@ -12,6 +12,7 @@
   <main>
     <h2 style="margin-bottom:14px">Admin panel</h2>
 
+    <!-- 1. Venue -->
     <div class="panel">
       <h3>1. Add venue</h3>
       <form id="venueForm">
@@ -25,6 +26,7 @@
       </form>
     </div>
 
+    <!-- 2. Seats -->
     <div class="panel">
       <h3>2. Generate seats for a venue</h3>
       <form id="seatForm">
@@ -39,6 +41,7 @@
       </form>
     </div>
 
+    <!-- 3. Event -->
     <div class="panel">
       <h3>3. Add event</h3>
       <form id="eventForm">
@@ -54,6 +57,7 @@
       </form>
     </div>
 
+    <!-- 4. Show -->
     <div class="panel">
       <h3>4. Schedule a show</h3>
       <form id="showForm">
@@ -69,26 +73,51 @@
         <div class="msg" id="showMsg"></div>
       </form>
     </div>
+
+    <!-- 5. Manage -->
+    <div class="panel">
+      <h3>5. Manage events and shows</h3>
+      <h4 style="margin:10px 0 6px">Events</h4>
+      <div id="eventList"></div>
+      <h4 style="margin:14px 0 6px">Shows</h4>
+      <div id="showList"></div>
+      <div class="msg" id="manageMsg"></div>
+    </div>
   </main>
 
   <script src="api.js"></script>
   <script>
+    // only admins may use this page
     if (!isLoggedIn() || localStorage.getItem("role") !== "ADMIN") {
       location.href = "login.html";
     }
     renderNav();
 
+    // ---------- helpers ----------
     function say(id, text, type) {
       const m = document.getElementById(id);
       m.className = "msg " + type;
       m.textContent = text;
     }
+
     function fillSelect(id, items, labelFn) {
       document.getElementById(id).innerHTML = items.length
         ? items.map(i => `<option value="${i.id}">${labelFn(i)}</option>`).join("")
         : `<option value="">(none yet)</option>`;
     }
 
+    // stops double clicks: the button is disabled until the server answers
+    async function withLock(form, task) {
+      const btn = form.querySelector("button[type=submit]");
+      if (btn.disabled) return;
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Please wait...";
+      try { await task(); }
+      finally { btn.disabled = false; btn.textContent = label; }
+    }
+
+    // ---------- load dropdowns and lists ----------
     async function loadLists() {
       try {
         const [venues, events] = await Promise.all([api("/admin/venues"), api("/events")]);
@@ -100,78 +129,109 @@
       }
     }
 
-            async function withLock(form, task) {
-      const btn = form.querySelector("button[type=submit]");
-      if (btn.disabled) return;
-      const label = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = "Please wait...";
-      try { await task(); }
-      finally { btn.disabled = false; btn.textContent = label; }
+    async function loadManage() {
+      try {
+        const [events, shows] = await Promise.all([api("/events"), api("/admin/shows")]);
+
+        document.getElementById("eventList").innerHTML = events.length ? events.map(e => `
+          <div class="show-row">
+            <span>${e.title} <small>(#${e.id})</small></span>
+            <button class="btn-grey" onclick="removeItem('events', ${e.id})">Delete</button>
+          </div>`).join("") : "<p>No events.</p>";
+
+        document.getElementById("showList").innerHTML = shows.length ? shows.map(s => `
+          <div class="show-row">
+            <span>${s.eventTitle} at ${s.venueName} on ${new Date(s.showTime).toLocaleString("en-IN",
+              { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} <small>(#${s.id})</small></span>
+            <button class="btn-grey" onclick="removeItem('shows', ${s.id})">Delete</button>
+          </div>`).join("") : "<p>No shows.</p>";
+      } catch (err) {
+        say("manageMsg", err.message, "error");
+      }
     }
 
-document.getElementById("venueForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const form = e.target;
-  withLock(form, async () => {
-    try {
-      const v = await api("/admin/venues", { method: "POST", body: JSON.stringify({
-        name: vName.value.trim(), city: vCity.value.trim(), address: vAddress.value.trim() }) });
-      say("venueMsg", "Venue created (id " + v.id + "). Now generate its seats below.", "ok");
-      form.reset();
-      loadLists();
-    } catch (err) { say("venueMsg", err.message, "error"); }
-  });
-});
+    async function removeItem(kind, id) {
+      if (!confirm("Delete this " + kind.slice(0, -1) + "?")) return;
+      try {
+        await api("/admin/" + kind + "/" + id, { method: "DELETE" });
+        say("manageMsg", "Deleted.", "ok");
+        loadManage();
+        loadLists();
+      } catch (err) {
+        say("manageMsg", err.message, "error");
+      }
+    }
 
-document.getElementById("seatForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const form = e.target;
-  withLock(form, async () => {
-    if (!sVenue.value) { say("seatMsg", "Create a venue first.", "error"); return; }
-    try {
-      const msg = await api("/admin/venues/" + sVenue.value + "/seats/generate", {
-        method: "POST",
-        body: JSON.stringify({ rows: Number(sRows.value), seatsPerRow: Number(sPerRow.value),
-         premiumRows: Number(sPremium.value) }) });
-      say("seatMsg", msg, "ok");
-    } catch (err) { say("seatMsg", err.message, "error"); }
-  });
-});
+    // ---------- form handlers ----------
+    document.getElementById("venueForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const form = e.target;
+      withLock(form, async () => {
+        try {
+          const v = await api("/admin/venues", { method: "POST", body: JSON.stringify({
+            name: vName.value.trim(), city: vCity.value.trim(), address: vAddress.value.trim() }) });
+          say("venueMsg", "Venue created (id " + v.id + "). Now generate its seats below.", "ok");
+          form.reset();
+          loadLists();
+        } catch (err) { say("venueMsg", err.message, "error"); }
+      });
+    });
 
-document.getElementById("eventForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const form = e.target;
-  withLock(form, async () => {
-    try {
-      const ev = await api("/admin/events", { method: "POST", body: JSON.stringify({
-        title: eTitle.value.trim(), description: eDesc.value.trim(),
-        category: eCategory.value.trim().toUpperCase(),
-        durationMins: Number(eDuration.value), posterUrl: ePoster.value.trim() }) });
-      say("eventMsg", "Event created (id " + ev.id + ").", "ok");
-      form.reset();
-      loadLists();
-    } catch (err) { say("eventMsg", err.message, "error"); }
-  });
-});
+    document.getElementById("seatForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const form = e.target;
+      withLock(form, async () => {
+        if (!sVenue.value) { say("seatMsg", "Create a venue first.", "error"); return; }
+        try {
+          const msg = await api("/admin/venues/" + sVenue.value + "/seats/generate", {
+            method: "POST",
+            body: JSON.stringify({ rows: Number(sRows.value), seatsPerRow: Number(sPerRow.value),
+                                   premiumRows: Number(sPremium.value) }) });
+          say("seatMsg", msg, "ok");
+        } catch (err) { say("seatMsg", err.message, "error"); }
+      });
+    });
 
-document.getElementById("showForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const form = e.target;
-  withLock(form, async () => {
-    if (!shEvent.value || !shVenue.value) { say("showMsg", "Create an event and a venue first.", "error"); return; }
-    let t = shTime.value;
-    if (t.length === 16) t += ":00";
-    try {
-      const s = await api("/admin/shows", { method: "POST", body: JSON.stringify({
-        eventId: Number(shEvent.value), venueId: Number(shVenue.value),
-        showTime: t, basePrice: Number(shPrice.value) }) });
-      say("showMsg", "Show created with " + s.seatsCreated + " seats.", "ok");
-    } catch (err) { say("showMsg", err.message, "error"); }
-  });
-});
+    document.getElementById("eventForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const form = e.target;
+      withLock(form, async () => {
+        try {
+          const ev = await api("/admin/events", { method: "POST", body: JSON.stringify({
+            title: eTitle.value.trim(), description: eDesc.value.trim(),
+            category: eCategory.value.trim().toUpperCase(),
+            durationMins: Number(eDuration.value), posterUrl: ePoster.value.trim() }) });
+          say("eventMsg", "Event created (id " + ev.id + ").", "ok");
+          form.reset();
+          loadLists();
+          loadManage();
+        } catch (err) { say("eventMsg", err.message, "error"); }
+      });
+    });
 
+    document.getElementById("showForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const form = e.target;
+      withLock(form, async () => {
+        if (!shEvent.value || !shVenue.value) {
+          say("showMsg", "Create an event and a venue first.", "error");
+          return;
+        }
+        let t = shTime.value;                 // e.g. 2026-12-25T18:30
+        if (t.length === 16) t += ":00";
+        try {
+          const s = await api("/admin/shows", { method: "POST", body: JSON.stringify({
+            eventId: Number(shEvent.value), venueId: Number(shVenue.value),
+            showTime: t, basePrice: Number(shPrice.value) }) });
+          say("showMsg", "Show created with " + s.seatsCreated + " seats.", "ok");
+          loadManage();
+        } catch (err) { say("showMsg", err.message, "error"); }
+      });
+    });
+
+    // ---------- start ----------
     loadLists();
+    loadManage();
   </script>
 </body>
 </html>
