@@ -38,8 +38,8 @@
           <p>${event.description || ""}</p>
           <p>⏱ ${event.durationMins} mins</p>`;
         
-        const upcoming = shows.filter(s => new Date(s.showTime) > new Date());
-document.getElementById("shows").innerHTML = upcoming.length ? upcoming.map(s => `
+          const upcoming = shows.filter(s => new Date(s.showTime) > new Date());
+          document.getElementById("shows").innerHTML = upcoming.length ? upcoming.map(s => `
           <div class="show-row">
             <div>
               <strong>${s.venueName}</strong>, ${s.city}<br>
