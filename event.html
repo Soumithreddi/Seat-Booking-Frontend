@@ -40,7 +40,7 @@
         
           const upcoming = shows.filter(s => new Date(s.showTime) > new Date());
           document.getElementById("shows").innerHTML = upcoming.length ? upcoming.map(s => `
-          <div class="show-row">
+          <div claxs="show-row">
             <div>
               <strong>${s.venueName}</strong>, ${s.city}<br>
               🕒 ${fmt(s.showTime)} &nbsp;|&nbsp; from ₹${s.basePrice}

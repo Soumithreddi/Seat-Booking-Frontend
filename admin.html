@@ -52,7 +52,8 @@
           <div><label>Duration (mins)</label><input id="eDuration" type="number" min="1" required></div>
         </div>
         <label>Poster URL</label><input id="ePoster" placeholder="images/poster.jpg or a direct image link">
-        <button class="btn-red" type="submit">Create event</button>
+        <button class="btn-red" type="submit" id="eventBtn">Create event</button>
+<button class="btn-grey" type="button" id="eventCancel" style="display:none" onclick="exitEventEdit()">Cancel edit</button>
         <div class="msg" id="eventMsg"></div>
       </form>
     </div>
@@ -61,6 +62,7 @@
     <div class="panel">
       <h3>4. Schedule a show</h3>
       <form id="showForm">
+        <p id="showEditNote" style="color:#b35c00;font-size:14px"></p>
         <div class="row">
           <div><label>Event</label><select id="shEvent" required></select></div>
           <div><label>Venue</label><select id="shVenue" required></select></div>
@@ -69,7 +71,8 @@
           <div><label>Date and time</label><input id="shTime" type="datetime-local" required></div>
           <div><label>Base price (₹)</label><input id="shPrice" type="number" min="1" step="0.01" required></div>
         </div>
-        <button class="btn-red" type="submit">Create show</button>
+        <button class="btn-red" type="submit" id="showBtn">Create show</button>
+<button class="btn-grey" type="button" id="showCancel" style="display:none" onclick="exitShowEdit()">Cancel edit</button>
         <div class="msg" id="showMsg"></div>
       </form>
     </div>
@@ -86,12 +89,17 @@
   </main>
 
   <script src="api.js"></script>
-  <script>
+    <script>
     // only admins may use this page
     if (!isLoggedIn() || localStorage.getItem("role") !== "ADMIN") {
       location.href = "login.html";
     }
     renderNav();
+
+    let eventsCache = [];
+    let showsCache = [];
+    let editingEventId = null;
+    let editingShowId = null;
 
     // ---------- helpers ----------
     function say(id, text, type) {
@@ -106,6 +114,17 @@
         : `<option value="">(none yet)</option>`;
     }
 
+    // button labels follow the current mode (create or edit)
+    function refreshButtons() {
+      document.getElementById("eventBtn").textContent = editingEventId ? "Save changes" : "Create event";
+      document.getElementById("eventCancel").style.display = editingEventId ? "inline-block" : "none";
+      document.getElementById("showBtn").textContent = editingShowId ? "Save changes" : "Create show";
+      document.getElementById("showCancel").style.display = editingShowId ? "inline-block" : "none";
+      document.getElementById("showEditNote").textContent = editingShowId
+        ? "Editing show #" + editingShowId + ": only the date, time and base price can be changed."
+        : "";
+    }
+
     // stops double clicks: the button is disabled until the server answers
     async function withLock(form, task) {
       const btn = form.querySelector("button[type=submit]");
@@ -114,7 +133,11 @@
       btn.disabled = true;
       btn.textContent = "Please wait...";
       try { await task(); }
-      finally { btn.disabled = false; btn.textContent = label; }
+      finally {
+        btn.disabled = false;
+        if (form.id === "eventForm" || form.id === "showForm") refreshButtons();
+        else btn.textContent = label;
+      }
     }
 
     // ---------- load dropdowns and lists ----------
@@ -132,18 +155,26 @@
     async function loadManage() {
       try {
         const [events, shows] = await Promise.all([api("/events"), api("/admin/shows")]);
+        eventsCache = events;
+        showsCache = shows;
 
         document.getElementById("eventList").innerHTML = events.length ? events.map(e => `
           <div class="show-row">
             <span>${e.title} <small>(#${e.id})</small></span>
-            <button class="btn-grey" onclick="removeItem('events', ${e.id})">Delete</button>
+            <span>
+              <button class="btn-red" onclick="startEditEvent(${e.id})">Edit</button>
+              <button class="btn-grey" onclick="removeItem('events', ${e.id})">Delete</button>
+            </span>
           </div>`).join("") : "<p>No events.</p>";
 
         document.getElementById("showList").innerHTML = shows.length ? shows.map(s => `
           <div class="show-row">
             <span>${s.eventTitle} at ${s.venueName} on ${new Date(s.showTime).toLocaleString("en-IN",
               { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} <small>(#${s.id})</small></span>
-            <button class="btn-grey" onclick="removeItem('shows', ${s.id})">Delete</button>
+            <span>
+              <button class="btn-red" onclick="startEditShow(${s.id})">Edit</button>
+              <button class="btn-grey" onclick="removeItem('shows', ${s.id})">Delete</button>
+            </span>
           </div>`).join("") : "<p>No shows.</p>";
       } catch (err) {
         say("manageMsg", err.message, "error");
@@ -155,11 +186,58 @@
       try {
         await api("/admin/" + kind + "/" + id, { method: "DELETE" });
         say("manageMsg", "Deleted.", "ok");
+        if (kind === "events" && editingEventId === id) exitEventEdit();
+        if (kind === "shows" && editingShowId === id) exitShowEdit();
         loadManage();
         loadLists();
       } catch (err) {
         say("manageMsg", err.message, "error");
       }
+    }
+
+    // ---------- edit mode: events ----------
+    function startEditEvent(id) {
+      const e = eventsCache.find(x => x.id === id);
+      if (!e) return;
+      editingEventId = id;
+      eTitle.value = e.title || "";
+      eDesc.value = e.description || "";
+      eCategory.value = e.category || "";
+      eDuration.value = e.durationMins || "";
+      ePoster.value = e.posterUrl || "";
+      say("eventMsg", "Editing event #" + id + ". Change the fields and click Save changes.", "ok");
+      refreshButtons();
+      document.getElementById("eventForm").scrollIntoView({ behavior: "smooth" });
+    }
+
+    function exitEventEdit() {
+      editingEventId = null;
+      document.getElementById("eventForm").reset();
+      document.getElementById("eventMsg").className = "msg";
+      refreshButtons();
+    }
+
+    // ---------- edit mode: shows ----------
+    function startEditShow(id) {
+      const s = showsCache.find(x => x.id === id);
+      if (!s) return;
+      editingShowId = id;
+      shTime.value = String(s.showTime).slice(0, 16);
+      shPrice.value = s.basePrice;
+      shEvent.disabled = true;
+      shVenue.disabled = true;
+      document.getElementById("showMsg").className = "msg";
+      refreshButtons();
+      document.getElementById("showForm").scrollIntoView({ behavior: "smooth" });
+    }
+
+    function exitShowEdit() {
+      editingShowId = null;
+      shEvent.disabled = false;
+      shVenue.disabled = false;
+      document.getElementById("showForm").reset();
+      document.getElementById("showMsg").className = "msg";
+      refreshButtons();
     }
 
     // ---------- form handlers ----------
@@ -196,13 +274,21 @@
       e.preventDefault();
       const form = e.target;
       withLock(form, async () => {
+        const body = {
+          title: eTitle.value.trim(), description: eDesc.value.trim(),
+          category: eCategory.value.trim().toUpperCase(),
+          durationMins: Number(eDuration.value), posterUrl: ePoster.value.trim()
+        };
         try {
-          const ev = await api("/admin/events", { method: "POST", body: JSON.stringify({
-            title: eTitle.value.trim(), description: eDesc.value.trim(),
-            category: eCategory.value.trim().toUpperCase(),
-            durationMins: Number(eDuration.value), posterUrl: ePoster.value.trim() }) });
-          say("eventMsg", "Event created (id " + ev.id + ").", "ok");
-          form.reset();
+          if (editingEventId) {
+            await api("/admin/events/" + editingEventId, { method: "PUT", body: JSON.stringify(body) });
+            exitEventEdit();
+            say("eventMsg", "Event updated.", "ok");
+          } else {
+            const ev = await api("/admin/events", { method: "POST", body: JSON.stringify(body) });
+            say("eventMsg", "Event created (id " + ev.id + ").", "ok");
+            form.reset();
+          }
           loadLists();
           loadManage();
         } catch (err) { say("eventMsg", err.message, "error"); }
@@ -213,17 +299,24 @@
       e.preventDefault();
       const form = e.target;
       withLock(form, async () => {
-        if (!shEvent.value || !shVenue.value) {
-          say("showMsg", "Create an event and a venue first.", "error");
-          return;
-        }
         let t = shTime.value;                 // e.g. 2026-12-25T18:30
         if (t.length === 16) t += ":00";
         try {
-          const s = await api("/admin/shows", { method: "POST", body: JSON.stringify({
-            eventId: Number(shEvent.value), venueId: Number(shVenue.value),
-            showTime: t, basePrice: Number(shPrice.value) }) });
-          say("showMsg", "Show created with " + s.seatsCreated + " seats.", "ok");
+          if (editingShowId) {
+            await api("/admin/shows/" + editingShowId, { method: "PUT", body: JSON.stringify({
+              showTime: t, basePrice: Number(shPrice.value) }) });
+            exitShowEdit();
+            say("showMsg", "Show updated. Open seats use the new price.", "ok");
+          } else {
+            if (!shEvent.value || !shVenue.value) {
+              say("showMsg", "Create an event and a venue first.", "error");
+              return;
+            }
+            const s = await api("/admin/shows", { method: "POST", body: JSON.stringify({
+              eventId: Number(shEvent.value), venueId: Number(shVenue.value),
+              showTime: t, basePrice: Number(shPrice.value) }) });
+            say("showMsg", "Show created with " + s.seatsCreated + " seats.", "ok");
+          }
           loadManage();
         } catch (err) { say("showMsg", err.message, "error"); }
       });
