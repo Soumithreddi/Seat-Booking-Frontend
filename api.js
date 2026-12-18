@@ -44,8 +44,7 @@ async function api(path, options = {}) {
         throw new Error("Please log in again.");
       }
     }
-    const msg = (data && (data.message || data.error)) || "Request failed (" + res.status + ")";
-    throw new Error(msg);
+      const msg = (data && (data.message || data.error)) || "Request failed (" + res.status + ")";    throw new Error(msg);
   }
   return data;
   async function loadSeats() {
